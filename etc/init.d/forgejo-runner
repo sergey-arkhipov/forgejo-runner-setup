@@ -26,6 +26,26 @@ start_pre() {
 
     checkpath --file --owner runner:runner --mode 0644 \
         /etc/forgejo-runner/config.yml
+    # --- ДОБАВЛЕНИЕ ЦИКЛА ОЖИДАНИЯ СОКЕТА DOCKER ---
+    einfo "Waiting for Docker socket to be available..."
+    
+    MAX_RETRIES=10
+    SLEEP_TIME=2
+    RETRY_COUNT=0
+    
+    while [ ! -S "/var/run/docker.sock" ] && [ $RETRY_COUNT -lt $MAX_RETRIES ]; do
+        sleep $SLEEP_TIME
+        RETRY_COUNT=$((RETRY_COUNT + 1))
+        einfo "Attempt $RETRY_COUNT/$MAX_RETRIES: Docker socket not found. Retrying in $SLEEP_TIME seconds..."
+    done
+
+    if [ ! -S "/var/run/docker.sock" ]; then
+        eerror "Docker socket not available after $MAX_RETRIES attempts. Aborting service start."
+        return 1
+    else
+        einfo "Docker socket is ready: /var/run/docker.sock"
+    fi
+    # ----------------------------------------------------
 }
 
 start_post() {
