@@ -29,10 +29,9 @@ container:
   network: ""
   enable_ipv6: false
   privileged: false
-  # ---> САМОЕ ВАЖНОЕ ИЗМЕНЕНИЕ: Монтируем Docker-сокет хоста
-  # options: "-v /var/run/docker.sock:/var/run/docker.sock"
   workdir_parent:
   valid_volumes: []
+  # For use services in github actions
   docker_host: "automount"
   force_pull: false
   force_rebuild: false

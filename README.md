@@ -145,6 +145,10 @@ chmod +x /etc/init.d/forgejo-runner
 rc-update add forgejo-runner default
 # Проверяем
 rc-update show | grep forgejo-runner
+# Создаем директории под логи
+mkdir -p /var/log/forgejo-runner
+# Даем права
+chown runner:runner /var/log/forgejo-runner
 # Запускаем
 rc-service forgejo-runner start
 ```
