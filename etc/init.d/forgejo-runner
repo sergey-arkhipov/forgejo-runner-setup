@@ -1,0 +1,38 @@
+#!/sbin/openrc-run
+
+name="Forgejo Runner"
+description="Forgejo Actions Runner"
+
+command="/usr/local/bin/forgejo-runner"
+command_args="daemon --config /etc/forgejo-runner/config.yml"
+command_user="runner"
+command_background=true
+
+pidfile="/var/run/forgejo-runner.pid"
+directory="/home/runner"
+output_log="/var/log/forgejo-runner/forgejo-runner.log"
+error_log="/var/log/forgejo-runner/forgejo-runner.error.log"
+
+
+depend() {
+    need docker
+    after docker
+}
+start_pre() {
+    checkpath --directory --owner runner:runner --mode 0755 \
+        /home/runner \
+        /home/runner/.config \
+        /home/runner/.cache
+
+    checkpath --file --owner runner:runner --mode 0644 \
+        /etc/forgejo-runner/config.yml
+}
+
+start_post() {
+    einfo "Forgejo Runner started successfully"
+    einfo "Logs: /var/log/forgejo-runner/forgejo-runner.log"
+}
+
+stop_post() {
+    einfo "Forgejo Runner stopped"
+}

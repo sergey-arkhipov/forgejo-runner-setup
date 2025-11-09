@@ -1,0 +1,41 @@
+log:
+  level: info
+  job_level: info
+
+runner:
+  file: .runner
+  capacity: 3
+  envs:
+  env_file: .env
+  timeout: 3h
+  shutdown_timeout: 3h
+  insecure: false
+  fetch_timeout: 5s
+  fetch_interval: 2s
+  report_interval: 1s
+  labels: []
+
+cache:
+  enabled: true
+  port: 0
+  dir: ""
+  external_server: ""
+  secret: ""
+  host: ""
+  proxy_port: 0
+  actions_cache_url_override: ""
+
+container:
+  network: ""
+  enable_ipv6: false
+  privileged: false
+  # ---> САМОЕ ВАЖНОЕ ИЗМЕНЕНИЕ: Монтируем Docker-сокет хоста
+  # options: "-v /var/run/docker.sock:/var/run/docker.sock"
+  workdir_parent:
+  valid_volumes: []
+  docker_host: "automount"
+  force_pull: false
+  force_rebuild: false
+
+host:
+  workdir_parent:
