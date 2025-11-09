@@ -1,0 +1,134 @@
+name: CI
+
+on: [push, pull_request]
+env:
+  DOCKER_BUILDKIT: 1
+jobs:
+  lint:
+    runs-on: test
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      - name: Install gems
+        run: bundle install
+      - name: Prettier. Check JS CSS
+        run: |
+          bun x prettier --check app/**/*.js
+          bun x prettier --check app/**/*.css
+      - name: Generate binstubs
+        run: bundle binstubs bundler-audit brakeman rubocop
+      - name: Security audit dependencies
+        run: bin/bundler-audit --update
+      - name: Check smell code
+        run: bundle exec reek --failure-exit-code 1 .
+      - name: Lint Ruby files
+        run: bundle exec rubocop --parallel
+      - name: Lint ERB files
+        run: bundle exec erb_lint **/*.erb
+      - name: HTML beautifier
+        run: bundle exec htmlbeautifier app/views/**/*.erb -l
+      - name: Security audit application code
+        run: bundle exec brakeman -q -w2
+
+  test:
+    runs-on: test
+    services:
+      postgres:
+        image: postgres:alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=3
+    env:
+      RAILS_ENV: test
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432
+      DATABASE_CLEANER_ALLOW_REMOTE_DATABASE_URL: "true"
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      - name: Prepare tests. Run bundler
+        run: bundle install
+
+      - name: Prepare tests. Prepare assets
+        run: bin/rails assets:precompile
+
+      - name: Prepare tests. Prepare database
+        run: |
+          echo $DATABASE_URL
+          bin/rails db:test:prepare
+
+      - name: Run rspec tests
+        run: bundle exec rspec -f d
+
+      - name: Run cucumber tests
+        run: bundle exec cucumber
+
+      - name: Keep screenshots from failed system tests
+        uses: actions/upload-artifact@v3
+        if: failure()
+        with:
+          name: screenshots
+          path: ${{ github.workspace }}/tmp/screenshots
+          if-no-files-found: ignore
+
+  build:
+    runs-on: node-docker
+    needs:
+      - test
+      - lint
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      - name: Log in to local Docker registry
+        run: |
+          echo "${{ secrets.DOCKER_REGISTRY_PASSWORD }}" | docker login http://${{ secrets.DOCKER_REGISTRY_HOST }} -u "${{ secrets.DOCKER_REGISTRY_USERNAME }}" --password-stdin
+          echo "DOCKER_HOST is set to: $DOCKER_HOST"
+      - name: Build Docker image
+        run: |
+          docker build -t ${{ secrets.DOCKER_REGISTRY_HOST }}/mysite:latest .
+      - name: Push Docker image to local registry
+        run: |
+          docker push ${{ secrets.DOCKER_REGISTRY_HOST }}/mysite:latest
+
+  deploy:
+    runs-on: node-docker
+    needs: build
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      - name: Copy docker-compose.yml to host machine
+        uses: https://github.com/appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USERNAME }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          source: "compose.yml,"
+          target: ${{ secrets.DEPLOY_PATH }}
+
+      - name: Deploy with Docker Compose
+        uses: https://github.com/appleboy/ssh-action@v1.2.1
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USERNAME }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script_type: sh
+          script: |
+            cd ${{ secrets.DEPLOY_PATH }}
+            echo "DB_PASSWORD=${{ secrets.DB_PASSWORD }}" > .env
+            echo "API_KEY=${{ secrets.API_KEY }}" >> .env
+            if [ -n "${{ vars.RAILS_ALLOWED_HOSTS }}" ]; then
+              echo "RAILS_ALLOWED_HOSTS=${{ vars.RAILS_ALLOWED_HOSTS }}" >> .env
+            else
+              echo "Error: RAILS_ALLOWED_HOSTS is not set" >&2
+              exit 1
+            fi
+            echo "${{ secrets.DOCKER_REGISTRY_PASSWORD }}" | docker login http://${{ secrets.DOCKER_REGISTRY_HOST }} -u "${{ secrets.DOCKER_REGISTRY_USERNAME }}" --password-stdin
+            docker compose pull
+            docker compose up -d --force-recreate
